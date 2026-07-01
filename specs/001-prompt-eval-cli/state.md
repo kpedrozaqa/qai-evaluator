@@ -133,7 +133,7 @@ NOTE: Coordinator-requested durability marker, not a normal progress entry (CONV
 
 - decision: framework = **pytest** (Python-native per plan.md §2/§7; `pyproject.toml` `[project.optional-dependencies] dev` entry added — human must run `pip install -e '.[dev]'` before the suite can execute).
 - decision: stub package `src/qai/` created with `NotImplementedError` stubs only — tests fail on missing-module/assertion, not import-collapse.
-- delivery: tests/ layout committed at sha TBD (see git log). Active-failing test count: 53 active + 3 skipped/xfail (TC-008, TC-009 [WORDING-PENDING]; TC-052 [OLLAMA-PENDING]).
+- delivery: tests/ layout committed at sha bcbcbe0. Active-failing test count: 53 active + 3 skipped/xfail (TC-008, TC-009 [WORDING-PENDING]; TC-052 [OLLAMA-PENDING]).
 - P0 security negatives implemented: TC-SEC-01 (all 4 sinks in one test), TC-SEC-02 (XSS-inert), TC-SEC-03 (pattern scan + .env.example check). TC-065 (file:// HTML no-server) implemented.
 - betterleaks: NOT on PATH — could not self-check. Fixture paths requiring manual betterleaks scan before merge: `tests/fixtures/`, `.env.example`, `pyproject.toml`, `src/qai/`.
 - Open feedback: pytest + dev deps not installed on this machine (no pip-installed packages beyond certifi/pip/wheel). Human must run `pip install -e '.[dev]'` (or `pip install pytest pytest-asyncio pytest-mock`) in a venv before the suite can be executed and confirmed red. Raise to devops: wire `betterleaks` scan over `tests/fixtures/` in the pre-commit hook (F-01 coverage requirement).
