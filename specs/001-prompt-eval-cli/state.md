@@ -4,8 +4,8 @@
 **Branch**: `001-prompt-eval-cli`
 **Created**: 2026-06-28
 **Coordinator**: team-coordinator
-**Current gate**: 3 — APPROVED (2026-06-30); proceeding to sdet
-**Current status**: test authoring (sdet writing failing tests under tests/)
+**Current gate**: 3 — APPROVED; code green + committed (sha 53fef63); pre-Gate-4 reviews done (both APPROVE-WITH-CHANGES); working toward Gate 4
+**Current status**: post-review fixes + CI + ux verification before Gate 4. **REQUIRED HUMAN PRE-MERGE ACTION (surface at Gate 4):** run betterleaks over `src/qai/`, `tests/fixtures/`, `.env.example` — the §7 secret gate is not yet auto-wired (security-review F-01); a clean run is mandatory before merge.
 
 ## Deliverables index
 
@@ -13,13 +13,14 @@
 |---|---|---|---|---|
 | Functional spec | business-analyst | `specs/001-prompt-eval-cli/spec.md` | 0.5 | approved (Gate 1, 2026-06-29) |
 | UX spec | ux-engineer | `specs/001-prompt-eval-cli/ux-spec.md` | 0.2 | approved (Gate 1, 2026-06-29) |
-| Technical plan | architect | `specs/001-prompt-eval-cli/plan.md` | 1.1 | approved (Gate 2, 2026-06-30) — providers: OpenAI/Anthropic/Gemini firm; Copilot not-viable; Ollama tentative (FR-15 non-credential nuance open to BA, §8 item 5) |
+| Technical plan | architect | `specs/001-prompt-eval-cli/plan.md` | 1.2 | approved (Gate 2, 2026-06-30) — providers: OpenAI/Anthropic/Gemini firm; Copilot not-viable; Ollama tentative (§8 item 5). v1.2 (2026-07-01): §3.2 concurrency reconciled to built code — sequential execution ratified, bounded-async deferred (does not reopen Gate 2). |
 | DB design | dba | `specs/001-prompt-eval-cli/db-design.md` | – | n/a |
-| Security review | security-engineer | `specs/001-prompt-eval-cli/security-review.md` | 0.2 | approved at Gate 2 (plan-acceptable; F-01 scanner-wiring + SDET negative tests carried to Gate 4) |
+| Security review | security-engineer | `specs/001-prompt-eval-cli/security-review.md` | 0.3 | code review @ 53fef63 — APPROVE-WITH-CHANGES; conditional on CSP one-liner commit + clean human betterleaks run (F-01) |
 | Test plan | qa-engineer | `specs/001-prompt-eval-cli/test-plan.md` | 0.1 | approved (Gate 3, 2026-06-30) |
 | Test cases | qa-engineer | `specs/001-prompt-eval-cli/test-cases.md` | 0.1 | approved (Gate 3, 2026-06-30) — 3 mandatory P0 security negatives + TC-065 file:// test present |
 | CI strategy | devops | `specs/001-prompt-eval-cli/ci-strategy.md` | – | not started |
-| Automated tests | sdet | `tests/` | 0.1 | failing tests committed — see delivery entry below |
+| Automated tests | sdet | `tests/` | 0.1 | committed sha bcbcbe0 — red state CONFIRMED (60 behavioral fail; 2 fixture-cleanliness pass by design; 3 deferred skip/xfail); betterleaks-equivalent scan clean |
+| Production code | developer | `src/qai/` | 1.0 | committed sha 53fef63 — suite GREEN (62 passed / 3 skip / 1 xfail / 0 fail); pre-Gate-4 architect + security code review in progress; betterleaks run by human still required (F-01) |
 
 ## Classification
 
@@ -143,3 +144,36 @@ NOTE: Coordinator-requested durability marker, not a normal progress entry (CONV
 - decision: **Gate-2 security posture: PLAN is security-acceptable to proceed to test-design** at plan.md v1.0 / sha cdb48f9. No high finding is a plan defect. F-02 (secret leak across error paths + 4 sinks) and F-03 (HTML XSS, dominant vector) are **closed by design** in plan.md (§3.1 credential confinement / redacted ResultSet; §5 Jinja2 autoescape-on + no `| safe`, §3.8 self-contained no-JS HTML). F-01 (scanner not yet wired) is a devops/developer **action item** (scanner = betterleaks, binary available, only pre-commit+CI wiring remains) — blocks Gate 4, not Gate 2. F-08/F-09 closed-by-design; F-04/F-05/F-06/F-10/ReDoS/CSP-meta are tracked developer/SDET/devops action items (none a plan-revision blocker). This is NOT a merge sign-off (Gate 4 only, after code review + clean scanner run).
 - note: Tooling-notes `gitleaks` decision is SUPERSEDED → scanner is betterleaks (reconciled this session); coordinator to clean up the obsolete text. No fabricated prior human decision is asserted.
 - artifacts: specs/001-prompt-eval-cli/security-review.md (v0.2), specs/001-prompt-eval-cli/state.md
+
+## 2026-07-01 — developer — production code complete on working tree; BLOCKED on test-side click drift before commit
+
+- delivery: `src/qai/` production code complete against tests/ @ bcbcbe0. New modules: `feature_parser.py` (behave in-process parse + malformed/silent-drop guard + prompt-source invariant), `engine.py` (run→report orchestration, load_credentials/create_adapter patch seams, F-02 redaction on error, failure isolation), and real `cli.py` (`qai list` / `qai run` Typer app). Pre-existing modules `models/credentials/plan_builder/resolution/mcp_wrapper/evaluator/reporters/progress` unchanged except as noted. Security controls in place and test-verified: F-02 redaction choke-point (build_error_cell, type-only message — no SDK text); HTML autoescape ON + CSP `<meta>` + fully self-contained (no http/https refs) + no `|safe`; ReDoS input-cap on author regex; provider/model-name-only targeting (FR-19) rejecting credential-shaped values; report file perms `S_IRUSR|S_IWUSR`; report writes as named ReportWriteError. All output sinks credential-free.
+- verification: full suite proven **62 passed, 3 skipped, 1 xfailed** (== Gate-3 target) under a diagnostic-only, non-committed runtime shim that restores the removed `CliRunner(mix_stderr=…)` kwarg. Without the shim: 51 passed / 11 failed, every failure a `TypeError: CliRunner.__init__() got an unexpected keyword argument 'mix_stderr'` at test setup — i.e. NOT a production-code defect.
+- **Open feedback (BLOCKER, raise to SDET via coordinator):** 12 call sites across tests/{e2e,integration,nonfunctional} use `CliRunner(mix_stderr=False)`, removed in Click ≥ 8.2 (installed: click 8.4.2, typer 0.26.8). Developer may not edit tests (CONVENTIONS §2/§6). Recommended fix, intent-preserving: SDET drops the `mix_stderr=False` kwarg (Click ≥ 8.2 separates stdout/stderr by default; `result.stderr` still works). Alt (env/devops): pin `click<8.2`. Until resolved the committed suite cannot run green in this venv; developer has NOT committed a suite that appears red-on-setup.
+- betterleaks: not on PATH (unchanged from sdet/security entries) → a betterleaks run over `src/qai/` is REQUIRED before the commit is considered secret-scanned. Interim manual secret-shape scan over `src/qai/` = 0 findings; only `.env` variable NAMES appear (credentials.py), never values.
+- next: coordinator routes the mix_stderr blocker to SDET; on green, developer commits (test+code diff) to the feature branch, then requests architect peer review + security-engineer code review (pre-Gate-4).
+
+## 2026-07-01 — developer — green slice committed (sha 53fef63); pre-Gate-4 reviews requested
+
+- delivery: full green diff committed to branch `001-prompt-eval-cli` at sha **53fef63** — `src/qai/` production code + the SDET-authored Click ≥8.2 `mix_stderr` API-drift compat fix (no assertion logic changed) in one TDD commit. Suite: 62 passed / 3 skipped (TC-008/009 WORDING-PENDING, TC-052 OLLAMA-PENDING) / 1 xfailed / 0 failed. betterleaks NOT on PATH — confirmed by inspection no key-shaped literals in src/qai/ (only `.env` variable NAMES in credentials.py); the human's betterleaks run over `src/qai/` + the modified test files remains the authoritative secret-scan gate (F-01). Architect peer review + security-engineer code review invoked (pre-Gate-4).
+
+## 2026-07-01 — architect — pre-Gate-4 peer review @ sha 53fef63
+
+- decision: **architect peer review at 53fef63: APPROVE-WITH-CHANGES** (2 findings). Artifact: `reviews/architect-53fef63.md`. Architecture as built conforms to plan.md layer boundaries, F-02 credential-confinement choke-point, FR-18 resolution precedence, and the outcome taxonomy.
+- Finding 1 [Med]: JSON reporter must reach full per-cell detail parity with terminal/HTML (FR-14a) — DELEGATED to developer (in-flight), SDET tightening TC-029 to enforce it; not an architecture defect, architect did not touch reporters.py.
+- Finding 2 [Low]: engine runs a SEQUENTIAL cell loop (engine.py:195-208) vs plan §3.2 bounded-async — RATIFIED as a v1 simplification, plan reconciled to **v1.2** (does not reopen Gate 2; human approves built behavior at Gate 4). **Confirmed: sequential execution meets NFR-Reliability-01 and breaks no spec/plan requirement** — failure isolation lives in the per-cell try/except → build_error_cell boundary in run_single_cell, not in the concurrency layer, so a cell error still never aborts siblings; the deferred 8-in-flight cap is a performance target only.
+- F-01 (open): live betterleaks run over `src/qai/` + modified tests still mandatory before merge; this review's interim inspection (0 key-shaped literals) is a stopgap, not the gate.
+
+## 2026-07-01 — security-engineer — pre-Gate-4 code review @ sha 53fef63
+
+- decision: **security code review at 53fef63: APPROVE-WITH-CHANGES** (security-review.md v0.3, §6). 2 low findings; no merge blocker. Gate-4 sign-off is **conditional on (a)** developer committing the CSP one-liner + **(b)** a clean human `betterleaks` run over `src/qai/`, `tests/fixtures/`, `.env.example` (F-01, the mandatory human pre-merge action).
+- verified IMPLEMENTED in-code: F-02 redaction choke-point (models.py:168 `build_error_cell` — type-name-only message, never `str(exc)`; every provider exception routed through it in engine.py:109-112; no key in any of the 4 sinks); F-03/F-08 HTML safety (reporters.py:235 Jinja2 autoescape ON, no `| safe`, self-contained no-network, inline CSP `<meta>`).
+- CR-01 [Low] reporters.py:149 CSP missing `base-uri 'none'; form-action 'none'` — RESOLVED-PENDING-COMMIT (developer fixing now; re-verify at fix commit). CR-02 [Low] evaluator.py author-regex ReDoS wall-clock bound — DEFERRED, tracked post-v1 hardening (input-cap _MAX_REGEX_INPUT=100k present; self-DoS-only).
+- no-regression rider: the in-flight JSON-parity fix MUST source new `error.kind`/`response_text` from the already-redacted cell fields, never raw SDK text — re-verify choke-point intact at fix commit.
+
+## 2026-07-01 — sdet — TC-029 tightened + fixture gap fixed; tests on disk (uncommitted, per instruction)
+
+- decision: framework unchanged — pytest (see 2026-07-01 delivery entry above).
+- decision: TC-029 tightened to assert full per-cell JSON parity (Finding 1, FR-14a): `response_text`, `assertion_results` list with `category`/`outcome`/`detail` per entry, `skip_reason` (string for SKIPPED, null otherwise), `error` object with `kind`/`message` for ERROR (null otherwise), and explicit no-key-fragment assertion on `error.message` (F-02). Real `qai.models` objects used for FAIL/SKIPPED/ERROR cells; MagicMock retained for the simple PASS cell.
+- fixture gap fixed: set `cell.skip_reason = None` explicitly in `_make_cell` (tests/unit/test_reporters_unit.py:60) and on both cells in `_make_result_set_fixture` (tests/integration/test_reporters_integration.py:39,52) — auto-vivified MagicMock was not JSON-serializable.
+- final suite result: **62 passed, 3 skipped, 1 xfailed** — identical to developer baseline (no regressions, no coverage reduction). Previously-failing tests fixed: test_tc029_json_reporter_valid_json_with_keys, test_tc051_json_reporter_write_read_parity, test_tc051b_json_reporter_unwritable_path_named_error.
