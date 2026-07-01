@@ -4,8 +4,8 @@
 **Branch**: `001-prompt-eval-cli`
 **Created**: 2026-06-28
 **Coordinator**: team-coordinator
-**Current gate**: 3 — APPROVED; code green + committed (sha 53fef63); pre-Gate-4 reviews done (both APPROVE-WITH-CHANGES); working toward Gate 4
-**Current status**: post-review fixes + CI + ux verification before Gate 4. **REQUIRED HUMAN PRE-MERGE ACTION (surface at Gate 4):** run betterleaks over `src/qai/`, `tests/fixtures/`, `.env.example` — the §7 secret gate is not yet auto-wired (security-review F-01); a clean run is mandatory before merge.
+**Current gate**: 3 — APPROVED; code green @ sha dc4a246 (62 pass/3 skip/1 xfail); review findings fixed; plan v1.2 + security-review v0.3 in; working toward Gate 4
+**Current status**: CI (devops) + ux pre-Gate-4 verification in flight — last two items before Gate 4. **REQUIRED HUMAN PRE-MERGE ACTION (surface at Gate 4):** run betterleaks over `src/qai/`, `tests/fixtures/`, `.env.example` — §7 secret gate not yet auto-wired (security-review F-01); clean run mandatory before merge. devops is wiring betterleaks into CI/pre-commit to close F-01.
 
 ## Deliverables index
 
@@ -20,7 +20,7 @@
 | Test cases | qa-engineer | `specs/001-prompt-eval-cli/test-cases.md` | 0.1 | approved (Gate 3, 2026-06-30) — 3 mandatory P0 security negatives + TC-065 file:// test present |
 | CI strategy | devops | `specs/001-prompt-eval-cli/ci-strategy.md` | – | not started |
 | Automated tests | sdet | `tests/` | 0.1 | committed sha bcbcbe0 — red state CONFIRMED (60 behavioral fail; 2 fixture-cleanliness pass by design; 3 deferred skip/xfail); betterleaks-equivalent scan clean |
-| Production code | developer | `src/qai/` | 1.0 | committed sha 53fef63 — suite GREEN (62 passed / 3 skip / 1 xfail / 0 fail); pre-Gate-4 architect + security code review in progress; betterleaks run by human still required (F-01) |
+| Production code | developer | `src/qai/` | 1.1 | committed sha dc4a246 — JSON parity fields (assertion category, skip_reason, error.kind+redacted msg, response_text) made JSON-safe via outcome-gated defensive coercion + CSP base-uri/form-action hardening; suite GREEN (62 pass / 3 skip / 1 xfail / 0 fail); human betterleaks run still required (F-01) |
 
 ## Classification
 
@@ -177,3 +177,7 @@ NOTE: Coordinator-requested durability marker, not a normal progress entry (CONV
 - decision: TC-029 tightened to assert full per-cell JSON parity (Finding 1, FR-14a): `response_text`, `assertion_results` list with `category`/`outcome`/`detail` per entry, `skip_reason` (string for SKIPPED, null otherwise), `error` object with `kind`/`message` for ERROR (null otherwise), and explicit no-key-fragment assertion on `error.message` (F-02). Real `qai.models` objects used for FAIL/SKIPPED/ERROR cells; MagicMock retained for the simple PASS cell.
 - fixture gap fixed: set `cell.skip_reason = None` explicitly in `_make_cell` (tests/unit/test_reporters_unit.py:60) and on both cells in `_make_result_set_fixture` (tests/integration/test_reporters_integration.py:39,52) — auto-vivified MagicMock was not JSON-serializable.
 - final suite result: **62 passed, 3 skipped, 1 xfailed** — identical to developer baseline (no regressions, no coverage reduction). Previously-failing tests fixed: test_tc029_json_reporter_valid_json_with_keys, test_tc051_json_reporter_write_read_parity, test_tc051b_json_reporter_unwritable_path_named_error.
+
+## 2026-07-01 — developer — pre-Gate-4 review findings fixed @ sha dc4a246
+
+- decision: architect Finding 1 (FR-14a JSON parity) + security CR-01 (CSP) both addressed at **dc4a246**. JSON reporter now emits `response_text`, `assertion_results` (with `category`), `skip_reason`, and `error` (`kind`+redacted `message`). Serialization made JSON-safe by outcome-gated defensive coercion: `_skip_reason_label`/`_error_to_dict` only emit for SKIPPED/ERROR cells carrying a real `SkipReason`/`ErrorInfo` (else null), and every scalar goes through `_json_str`/`_outcome_label`/`_capture_label` which trust only a real `str` enum `.value` — a stray/auto-vivified MagicMock can never reach `json.dumps`. Verified robust against a bare-mock cell and real SKIPPED/ERROR/PASS cells. F-02 intact: `error.kind`/`message` sourced only from the already-redacted `ErrorInfo`, never raw SDK text. CSP hardened with `base-uri 'none'; form-action 'none'`. TC-029 tightened by SDET (not loosened). Suite GREEN: 62 pass / 3 skip / 1 xfail / 0 fail. betterleaks: not on PATH — no key-shaped literals in the diff (only enum labels/redacted strings); the human's betterleaks run over `src/qai/` + tests remains the authoritative pre-merge secret gate (F-01).
