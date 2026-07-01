@@ -61,7 +61,7 @@ def test_tc041_list_malformed_feature_named_error(tmp_path, features_dir):
     from typer.testing import CliRunner  # type: ignore[import]
     from qai.cli import app  # type: ignore[import]
 
-    runner = CliRunner(mix_stderr=False)
+    runner = CliRunner()
     result = runner.invoke(app, ["list", "--path", str(tmp_path)])
 
     assert result.exit_code != 0, (
@@ -93,7 +93,7 @@ def test_tc042_list_both_prompt_sources_authoring_error(tmp_path, features_dir):
     from typer.testing import CliRunner  # type: ignore[import]
     from qai.cli import app  # type: ignore[import]
 
-    runner = CliRunner(mix_stderr=False)
+    runner = CliRunner()
     result = runner.invoke(app, ["list", "--path", str(tmp_path)])
 
     assert result.exit_code != 0, (
@@ -123,7 +123,7 @@ def test_tc043_list_no_prompt_source_authoring_error(tmp_path, features_dir):
     from typer.testing import CliRunner  # type: ignore[import]
     from qai.cli import app  # type: ignore[import]
 
-    runner = CliRunner(mix_stderr=False)
+    runner = CliRunner()
     result = runner.invoke(app, ["list", "--path", str(tmp_path)])
 
     assert result.exit_code != 0, (
@@ -154,7 +154,7 @@ def test_tc044_list_name_collision_flagged(tmp_path, features_dir):
     from typer.testing import CliRunner  # type: ignore[import]
     from qai.cli import app  # type: ignore[import]
 
-    runner = CliRunner(mix_stderr=False)
+    runner = CliRunner()
     result = runner.invoke(app, ["list", "--path", str(tmp_path)])
 
     combined_output = (result.output or "") + (result.stderr or "")

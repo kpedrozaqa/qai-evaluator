@@ -61,7 +61,7 @@ def test_sec01_auth_failure_key_not_in_any_sink(tmp_path, features_dir, fake_key
         mock_load.return_value = creds
         mock_create.return_value = mock_adapter
 
-        runner = CliRunner(mix_stderr=False)
+        runner = CliRunner()
         result = runner.invoke(app, [
             "run",
             "--path", str(tmp_path),

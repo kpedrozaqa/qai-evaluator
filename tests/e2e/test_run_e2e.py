@@ -83,7 +83,7 @@ def test_tc060_run_key_not_in_any_sink(tmp_path, features_dir, fake_key, fake_ke
         mock_load.return_value = creds
         mock_create.return_value = mock_adapter
 
-        runner = CliRunner(mix_stderr=False)
+        runner = CliRunner()
         result = runner.invoke(app, [
             "run",
             "--path", str(tmp_path),
@@ -210,7 +210,7 @@ def test_tc063_run_no_matching_scenario(tmp_path, features_dir):
         mock_load.return_value = _make_mock_credentials(["openai"])
         mock_create.return_value = mock_adapter
 
-        runner = CliRunner(mix_stderr=False)
+        runner = CliRunner()
         result = runner.invoke(app, [
             "run",
             "--path", str(tmp_path),
@@ -443,7 +443,7 @@ def test_tc066_run_two_providers_no_third(tmp_path, features_dir):
         mock_load.return_value = _make_mock_credentials(["openai", "anthropic"])
         mock_create.return_value = mock_adapter
 
-        runner = CliRunner(mix_stderr=False)
+        runner = CliRunner()
         result = runner.invoke(app, ["run", "--path", str(tmp_path)])
 
     output = (result.output or "") + (getattr(result, "stderr", "") or "")

@@ -66,7 +66,7 @@ def test_nfr01_failure_isolation_sibling_cells_complete(tmp_path, features_dir):
 
         mock_load.return_value = MagicMock(providers={"openai": "placeholder-notreal"})
 
-        runner = CliRunner(mix_stderr=False)
+        runner = CliRunner()
         result = runner.invoke(app, ["run", "--path", str(tmp_path)])
 
     # Exit code must be 0 (operational completion — errors are results, not crashes)
@@ -119,7 +119,7 @@ def test_nfr02_non_tty_progress_plain_lines(tmp_path, features_dir):
         mock_load.return_value = MagicMock(providers={"openai": "placeholder-notreal"})
         mock_create.return_value = mock_adapter
 
-        runner = CliRunner(mix_stderr=False)
+        runner = CliRunner()
         result = runner.invoke(app, ["run", "--path", str(tmp_path)])
 
     stderr_text = getattr(result, "stderr", "") or ""

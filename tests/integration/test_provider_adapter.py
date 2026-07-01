@@ -77,7 +77,7 @@ def test_tc050_zero_providers_preflight_message():
         mock_load_creds.return_value = empty_creds
         mock_create_adapter.return_value = mock_adapter
 
-        runner = CliRunner(mix_stderr=False)
+        runner = CliRunner()
         result = runner.invoke(app, ["run"])
 
     assert result.exit_code != 0, (
