@@ -1,0 +1,46 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "qai-evaluator"
+version = "0.0.0"
+description = "Prompt evaluation CLI — test prompts against LLM providers using Gherkin feature files"
+requires-python = ">=3.11"
+dependencies = [
+    "typer>=0.12",
+    "rich>=13",
+    "jinja2>=3.1",
+    "jsonschema>=4",
+    "behave>=1.2.6",
+    "openai>=1.0",
+    "anthropic>=0.34",
+    "google-genai>=0.3",
+    "mcp>=1.0",
+]
+
+[project.scripts]
+qai = "qai.cli:app"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.23",
+    "pytest-mock>=3.12",
+    "coverage>=7",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+markers = [
+    "unit: pure unit tests — no I/O, no network",
+    "integration: module-boundary tests with mocked SDKs / real temp files",
+    "e2e: full CLI subprocess / CliRunner invocations",
+    "nonfunctional: security, performance, reliability, a11y",
+    "wording_pending: step-phrase wording not yet ratified (TC-008, TC-009)",
+    "ollama_pending: Ollama FR-15 BA decision not yet resolved (TC-052)",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/qai"]
