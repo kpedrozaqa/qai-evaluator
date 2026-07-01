@@ -58,6 +58,10 @@ def _make_cell(
     cell.response_text = response_text
     cell.assertion_results = []
     cell.error = None
+    # Must be set explicitly: _skip_reason_label reads cell.skip_reason and calls
+    # getattr(reason, "value", None) — an auto-vivified MagicMock is not
+    # JSON-serializable, causing json.dumps to raise TypeError.
+    cell.skip_reason = None
     return cell
 
 
@@ -163,16 +167,74 @@ def test_tc028_terminal_reporter_summary_totals():
 
 # ---------------------------------------------------------------------------
 # TC-029: JSON reporter output is valid JSON with expected top-level keys
+#         AND per-cell detail parity (Finding 1 / FR-14a architect review).
 # ---------------------------------------------------------------------------
 
 
 def test_tc029_json_reporter_valid_json_with_keys():
     """TC-029 — JSON reporter pure function produces valid JSON with top-level keys
-    for cells and summary."""
-    from qai.reporters import render_json  # type: ignore[import]
+    for cells and summary, AND per-cell detail parity: response_text,
+    assertion_results (with category/outcome/detail per entry), skip_reason
+    (string for SKIPPED cells, null otherwise), and error (object with kind +
+    redacted message for ERROR cells, null otherwise).
 
-    cells = [_make_cell("S1", "openai:m", "PASS")]
-    result_set = _make_result_set(cells)
+    Uses real qai.models objects for the FAIL/SKIPPED/ERROR cells so field
+    shapes stay honest, and a MagicMock for the simple PASS cell.
+    """
+    from qai.reporters import render_json  # type: ignore[import]
+    from qai.models import (  # type: ignore[import]
+        AssertionResult,
+        ErrorInfo,
+        Outcome,
+        ResultCell,
+        SkipReason,
+        ToolCapture,
+    )
+
+    # --- PASS cell (MagicMock — simple path, skip_reason=None, error=None) ---
+    pass_cell = _make_cell("S-pass", "openai:gpt-4o", "PASS", response_text="all good")
+
+    # --- FAIL cell with one AssertionResult (real model objects) ---
+    fail_cell = ResultCell(
+        scenario="S-fail",
+        model_ref="anthropic:claude-3-5-sonnet",
+        outcome=Outcome.FAIL,
+        response_text="wrong answer",
+        assertion_results=[
+            AssertionResult(
+                category="contains",
+                outcome=Outcome.FAIL,
+                detail="Expected 'Paris' in response but was absent",
+            )
+        ],
+        tool_capture=ToolCapture.NONE_INVOKED,
+    )
+
+    # --- SKIPPED cell with SkipReason.MISSING_CREDENTIALS ---
+    skipped_cell = ResultCell(
+        scenario="S-skipped",
+        model_ref="openai:gpt-4o",
+        outcome=Outcome.SKIPPED,
+        skip_reason=SkipReason.MISSING_CREDENTIALS,
+        tool_capture=ToolCapture.NOT_APPLICABLE,
+    )
+
+    # --- ERROR cell with redacted ErrorInfo (no raw SDK text, no key fragment) ---
+    redacted_message = (
+        "AuthenticationError: provider call failed (details withheld to avoid credential exposure)"
+    )
+    error_cell = ResultCell(
+        scenario="S-error",
+        model_ref="openai:gpt-4o",
+        outcome=Outcome.ERROR,
+        error=ErrorInfo(
+            kind="AuthenticationError",
+            message=redacted_message,
+        ),
+        tool_capture=ToolCapture.NOT_APPLICABLE,
+    )
+
+    result_set = _make_result_set([pass_cell, fail_cell, skipped_cell, error_cell])
 
     output = render_json(result_set)
 
@@ -182,12 +244,112 @@ def test_tc029_json_reporter_valid_json_with_keys():
     except json.JSONDecodeError as exc:
         pytest.fail(f"JSON reporter produced invalid JSON: {exc}\nOutput:\n{output}")
 
-    # Must have top-level keys for cells and summary
+    # --- Top-level structure ---
     assert "cells" in parsed or "results" in parsed, (
         f"JSON output must have a top-level 'cells' or 'results' key; keys: {list(parsed.keys())}"
     )
     assert "summary" in parsed, (
         f"JSON output must have a top-level 'summary' key; keys: {list(parsed.keys())}"
+    )
+
+    cells_key = "cells" if "cells" in parsed else "results"
+    cell_dicts = parsed[cells_key]
+    assert len(cell_dicts) == 4, (
+        f"Expected 4 cells in JSON output; got {len(cell_dicts)}"
+    )
+
+    # Build a lookup by scenario name for deterministic assertions
+    by_scenario = {c["scenario"]: c for c in cell_dicts}
+
+    # --- PASS cell: response_text present; skip_reason null; error null ---
+    pass_dict = by_scenario["S-pass"]
+    assert "response_text" in pass_dict, (
+        "Per-cell JSON dict must have 'response_text' key (FR-14a detail parity)"
+    )
+    assert pass_dict["response_text"] == "all good", (
+        f"PASS cell response_text must be 'all good'; got {pass_dict['response_text']!r}"
+    )
+    assert "skip_reason" in pass_dict, (
+        "Per-cell JSON dict must have 'skip_reason' key (null for non-SKIPPED cells)"
+    )
+    assert pass_dict["skip_reason"] is None, (
+        f"PASS cell skip_reason must be null; got {pass_dict['skip_reason']!r}"
+    )
+    assert "error" in pass_dict, (
+        "Per-cell JSON dict must have 'error' key (null for non-ERROR cells)"
+    )
+    assert pass_dict["error"] is None, (
+        f"PASS cell error must be null; got {pass_dict['error']!r}"
+    )
+
+    # --- FAIL cell: assertion_results list with correct entry shape ---
+    fail_dict = by_scenario["S-fail"]
+    assert "assertion_results" in fail_dict, (
+        "Per-cell JSON dict must have 'assertion_results' key (Story 4 AC6)"
+    )
+    assert isinstance(fail_dict["assertion_results"], list), (
+        f"'assertion_results' must be a list; got {type(fail_dict['assertion_results'])}"
+    )
+    assert len(fail_dict["assertion_results"]) == 1, (
+        f"FAIL cell must have 1 assertion_result; got {len(fail_dict['assertion_results'])}"
+    )
+    ar = fail_dict["assertion_results"][0]
+    assert "category" in ar, (
+        "Each assertion_result entry must have a 'category' key (Story 4 AC6)"
+    )
+    assert ar["category"] == "contains", (
+        f"AssertionResult category must be 'contains'; got {ar['category']!r}"
+    )
+    assert "outcome" in ar, "Each assertion_result entry must have an 'outcome' key"
+    assert ar["outcome"] == "FAIL", (
+        f"AssertionResult outcome must be 'FAIL'; got {ar['outcome']!r}"
+    )
+    assert "detail" in ar, "Each assertion_result entry must have a 'detail' key"
+    assert "Paris" in ar["detail"], (
+        f"AssertionResult detail must contain 'Paris'; got {ar['detail']!r}"
+    )
+
+    # --- SKIPPED cell: skip_reason == "MISSING_CREDENTIALS" ---
+    skipped_dict = by_scenario["S-skipped"]
+    assert "skip_reason" in skipped_dict, (
+        "Per-cell JSON dict must have 'skip_reason' key for SKIPPED cells"
+    )
+    assert skipped_dict["skip_reason"] == "MISSING_CREDENTIALS", (
+        f"SKIPPED cell skip_reason must be 'MISSING_CREDENTIALS'; "
+        f"got {skipped_dict['skip_reason']!r}"
+    )
+
+    # --- ERROR cell: error dict with kind + redacted message; no key fragment ---
+    error_dict = by_scenario["S-error"]
+    assert "error" in error_dict, (
+        "Per-cell JSON dict must have 'error' key"
+    )
+    assert error_dict["error"] is not None, (
+        "ERROR cell must have a non-null 'error' object in JSON"
+    )
+    err_obj = error_dict["error"]
+    assert "kind" in err_obj, (
+        "error object must have a 'kind' key (exception class name)"
+    )
+    assert err_obj["kind"] == "AuthenticationError", (
+        f"error.kind must be 'AuthenticationError'; got {err_obj['kind']!r}"
+    )
+    assert "message" in err_obj, (
+        "error object must have a 'message' key (redacted description)"
+    )
+    # The message must NOT contain any raw API-key fragment (F-02 / security-review)
+    assert "sk-" not in err_obj["message"], (
+        f"error.message must not contain raw API key fragment 'sk-'; "
+        f"got {err_obj['message']!r}"
+    )
+    assert "Bearer " not in err_obj["message"], (
+        f"error.message must not contain 'Bearer ' token fragment; "
+        f"got {err_obj['message']!r}"
+    )
+    # The redacted message must contain the provider-call-failed wording
+    assert "provider call failed" in err_obj["message"], (
+        f"error.message must contain 'provider call failed' (redacted); "
+        f"got {err_obj['message']!r}"
     )
 
 

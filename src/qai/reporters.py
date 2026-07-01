@@ -24,7 +24,7 @@ from jinja2 import Environment, select_autoescape
 from rich.console import Console
 from rich.table import Table
 
-from qai.models import ToolCapture
+from qai.models import ErrorInfo, Outcome, SkipReason, ToolCapture
 
 
 class ReportWriteError(Exception):
@@ -32,12 +32,23 @@ class ReportWriteError(Exception):
 
 
 def _outcome_label(value) -> str:
-    """Normalize an outcome (enum or str) to its text label."""
-    return getattr(value, "value", None) or str(value)
+    """Normalize an outcome (enum or str) to its text label.
+
+    An Enum yields its .value; a str yields itself; anything else is stringified.
+    Only a real str .value is trusted so a stray mock's auto-vivified `.value`
+    (itself a mock) can never leak through to a JSON sink.
+    """
+    enum_value = getattr(value, "value", None)
+    if isinstance(enum_value, str):
+        return enum_value
+    return str(value)
 
 
 def _capture_label(value) -> str:
-    return getattr(value, "value", None) or str(value)
+    enum_value = getattr(value, "value", None)
+    if isinstance(enum_value, str):
+        return enum_value
+    return str(value)
 
 
 def _tool_call_names(cell) -> list[str]:
@@ -100,20 +111,91 @@ def render_terminal(result_set) -> str:
 # --------------------------------------------------------------------------- #
 
 
-def _cell_to_dict(cell) -> dict:
+def _json_str(value) -> str:
+    """Coerce any attribute to a JSON-safe string, never a raw object/mock.
+
+    Enum → its .value; None → ""; everything else → str(). This is the last line
+    of defense: json.dumps must never see a non-serializable value out of a sink.
+    """
+    if value is None:
+        return ""
+    enum_value = getattr(value, "value", None)
+    if isinstance(enum_value, str):
+        return enum_value
+    return str(value)
+
+
+def _json_bool(value) -> bool:
+    return bool(value)
+
+
+def _assertion_result_to_dict(ar) -> dict:
+    """Serialize one AssertionResult, preserving its category so a JSON consumer
+    can see WHICH assertion category failed (Story 4 AC6). Every field is coerced
+    to a JSON-safe scalar (F-03 point 5)."""
     return {
-        "scenario": str(cell.scenario),
-        "model_ref": str(cell.model_ref),
-        "outcome": _outcome_label(cell.outcome),
+        "category": _json_str(getattr(ar, "category", "")),
+        "outcome": _outcome_label(getattr(ar, "outcome", "")),
+        "detail": _json_str(getattr(ar, "detail", "")),
+    }
+
+
+def _error_to_dict(cell, outcome_label: str):
+    """Serialize the cell's already-redacted ErrorInfo, or None.
+
+    Only emitted for an ERROR cell that actually carries a real ErrorInfo, and
+    only the redacted kind/message are read (models.build_error_cell is the F-02
+    choke-point) — no raw SDK exception, key fragment, or stray mock can reach
+    this sink, and both fields are coerced to plain JSON-safe strings.
+    """
+    if outcome_label != Outcome.ERROR.value:
+        return None
+    error = getattr(cell, "error", None)
+    if not isinstance(error, ErrorInfo):
+        return None
+    return {
+        "kind": _json_str(error.kind),
+        "message": _json_str(error.message),
+    }
+
+
+def _skip_reason_label(cell, outcome_label: str):
+    """Return the SKIPPED reason label (e.g. MISSING_CREDENTIALS) or None.
+
+    Only a genuinely SKIPPED cell carrying a real SkipReason yields a string; any
+    other cell (or a stray mock attribute) serializes as null — never a raw
+    object that json.dumps would choke on (F-03 point 5).
+    """
+    if outcome_label != Outcome.SKIPPED.value:
+        return None
+    reason = getattr(cell, "skip_reason", None)
+    if not isinstance(reason, SkipReason):
+        return None
+    return reason.value
+
+
+def _cell_to_dict(cell) -> dict:
+    outcome_label = _outcome_label(cell.outcome)
+    return {
+        "scenario": _json_str(cell.scenario),
+        "model_ref": _json_str(cell.model_ref),
+        "outcome": outcome_label,
+        "response_text": _json_str(getattr(cell, "response_text", "")),
         "tool_capture": _capture_label(getattr(cell, "tool_capture", "")),
         "tool_calls": [
             {
-                "name": getattr(tc, "name", ""),
-                "args_available": getattr(tc, "args_available", False),
-                "result_available": getattr(tc, "result_available", False),
+                "name": _json_str(getattr(tc, "name", "")),
+                "args_available": _json_bool(getattr(tc, "args_available", False)),
+                "result_available": _json_bool(getattr(tc, "result_available", False)),
             }
             for tc in getattr(cell, "tool_calls", []) or []
         ],
+        "assertion_results": [
+            _assertion_result_to_dict(ar)
+            for ar in getattr(cell, "assertion_results", []) or []
+        ],
+        "skip_reason": _skip_reason_label(cell, outcome_label),
+        "error": _error_to_dict(cell, outcome_label),
     }
 
 
@@ -146,7 +228,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>qai evaluation report</title>
 <style>

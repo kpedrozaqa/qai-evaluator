@@ -29,6 +29,10 @@ def _make_result_set_fixture():
     cell_pass.response_text = "this is the response"
     cell_pass.assertion_results = []
     cell_pass.error = None
+    # Must be set explicitly: _skip_reason_label reads cell.skip_reason and calls
+    # getattr(reason, "value", None) — an auto-vivified MagicMock is not
+    # JSON-serializable, causing json.dumps to raise TypeError.
+    cell_pass.skip_reason = None
 
     cell_fail = MagicMock()
     cell_fail.scenario = "Fixture scenario B"
@@ -39,6 +43,8 @@ def _make_result_set_fixture():
     cell_fail.response_text = "wrong response"
     cell_fail.assertion_results = []
     cell_fail.error = None
+    # See note above re: skip_reason auto-vivification.
+    cell_fail.skip_reason = None
 
     summary = MagicMock()
     summary.pass_count = 1
