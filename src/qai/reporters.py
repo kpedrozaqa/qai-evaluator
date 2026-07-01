@@ -66,7 +66,8 @@ def render_terminal(result_set) -> str:
     Outcome labels are rendered as literal text so the report is fully legible
     with color stripped (NFR-Reporting-01, ux §5). rich honors NO_COLOR / non-TTY.
     """
-    console = Console(record=True, force_terminal=False)
+    import io as _io
+    console = Console(record=True, file=_io.StringIO())
 
     console.print("qai evaluation report")
     console.print("")
