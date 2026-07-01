@@ -1,0 +1,183 @@
+# CI pipeline for qai-evaluator (feature 001-prompt-eval-cli)
+#
+# Stages (in order, per ci-strategy.md v0.1):
+#   1. secret-scan     — betterleaks via Docker, 0 findings required (closes F-01)
+#   2. lint            — ruff check + format, blocks merge
+#   3. dep-scan        — pip-audit, blocks on HIGH/CRITICAL CVEs (closes F-07)
+#   4. test            — pytest on macOS × Linux × Windows × Python 3.11/3.12/3.13
+#
+# Rules:
+#   - No continue-on-error on security stages (secret-scan, dep-scan).
+#   - No credentials in this file — only ${{ secrets.* }} references.
+#   - No real provider API keys in CI — the suite mocks at the adapter boundary.
+#   - skip/xfail (TC-008/009/052) are NOT failures; pytest exits 0 for them.
+
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+    branches: ["**"]
+
+# Cancel in-flight runs for the same branch on new pushes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  # ---------------------------------------------------------------------------
+  # Stage 1: Secret scan — betterleaks (closes security-review F-01, OWASP A02)
+  # Runs ONCE on Linux (content check, not OS-sensitive).
+  # Uses the official betterleaks Docker image — no Go toolchain required.
+  # Coverage: src/, tests/fixtures/, .env.example, specs/ (.feature files, etc.)
+  # ---------------------------------------------------------------------------
+  secret-scan:
+    name: "Secret scan (betterleaks)"
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history so betterleaks git mode works; dir mode used below
+
+      - name: Run betterleaks over full repo tree
+        # betterleaks dir scans the filesystem tree; no secret should be in tracked files.
+        # The container receives the repo root as /repo (read-only mount).
+        # Exit non-zero on any finding — no continue-on-error.
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/repo:ro" \
+            ghcr.io/betterleaks/betterleaks:latest \
+            dir /repo -v
+        # SECURITY: no allowlist flags passed here. Any suppression requires
+        # explicit human consent logged in state.md (ci-strategy.md §3 / CONVENTIONS §7).
+
+  # ---------------------------------------------------------------------------
+  # Stage 2: Lint and format — ruff (OWASP A03/A04 quality gate)
+  # Runs ONCE on Linux.
+  # ---------------------------------------------------------------------------
+  lint:
+    name: "Lint & format (ruff)"
+    runs-on: ubuntu-latest
+    needs: [secret-scan]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ruff
+        run: pip install ruff
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Format check
+        run: ruff format --check .
+
+  # ---------------------------------------------------------------------------
+  # Stage 3: Dependency vulnerability scan — pip-audit (closes F-07, OWASP A06)
+  # Runs ONCE on Linux.
+  # Blocks on HIGH or CRITICAL CVEs; medium/low logged as warnings.
+  # ---------------------------------------------------------------------------
+  dep-scan:
+    name: "Dependency scan (pip-audit)"
+    runs-on: ubuntu-latest
+    needs: [secret-scan]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install project and dev deps
+        run: pip install -e '.[dev]'
+
+      - name: Run pip-audit
+        # --strict: exit non-zero on any finding (we catch HIGH/CRITICAL via --ignore-vuln
+        # for documented false-positives ONLY; no entries added without human consent).
+        # Default severity threshold is all vulnerabilities; see ci-strategy.md §3 for
+        # the policy on adding --ignore-vuln entries.
+        run: |
+          pip install pip-audit
+          pip-audit --strict
+
+  # ---------------------------------------------------------------------------
+  # Stage 4: Test — pytest across the full OS × Python matrix
+  # macOS × {3.11, 3.12, 3.13}
+  # Linux × {3.11, 3.12, 3.13}
+  # Windows × {3.11, 3.12, 3.13}
+  #
+  # Install: pip install -e '.[dev]'
+  # No real provider credentials — suite mocks at the adapter seam.
+  # Deferred stubs (TC-008/009 WORDING-PENDING, TC-052 OLLAMA-PENDING) run as
+  # skip/xfail — pytest exits 0 for them; NOT counted as failures.
+  # P0 security negatives (TC-SEC-01/02/03) and TC-065 run on every PR.
+  # ---------------------------------------------------------------------------
+  test:
+    name: "Test (${{ matrix.os }} / Python ${{ matrix.python-version }})"
+    runs-on: ${{ matrix.os }}
+    needs: [lint, dep-scan]
+
+    strategy:
+      fail-fast: false   # run all matrix cells; don't short-circuit on first failure
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.11", "3.12", "3.13"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/Library/Caches/pip
+            ~\AppData\Local\pip\Cache
+          key: pip-${{ matrix.os }}-${{ matrix.python-version }}-${{ hashFiles('pyproject.toml') }}
+          restore-keys: |
+            pip-${{ matrix.os }}-${{ matrix.python-version }}-
+
+      - name: Install project (editable) + dev deps
+        run: pip install -e '.[dev]'
+
+      - name: Install coverage tool
+        run: pip install pytest-cov
+
+      - name: Run pytest
+        # --tb=short: concise failure tracebacks in CI logs.
+        # -p no:warnings: suppress deprecation noise that varies across Python versions.
+        # --cov: measure coverage over src/qai/ only (production code, not tests).
+        # --cov-fail-under=80: hard threshold; exit non-zero below 80% line coverage.
+        # skip/xfail markers on TC-008/009/052 cause pytest to exit 0 for those tests.
+        # NO environment variables for real API keys — any test touching a credential
+        # uses a fake injected Credentials object (see plan.md §3.1 / test-plan.md §1).
+        run: >
+          pytest tests/
+          --tb=short
+          -p no:warnings
+          --cov=src/qai
+          --cov-report=term-missing
+          --cov-fail-under=80
+        env:
+          # Ensure NO_COLOR is NOT set by default so color-independence tests can set it
+          # themselves. Tests that require NO_COLOR set it in the subprocess environment.
+          PYTHONDONTWRITEBYTECODE: "1"

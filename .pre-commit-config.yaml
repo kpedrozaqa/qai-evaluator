@@ -1,0 +1,43 @@
+# Pre-commit hooks for qai-evaluator
+#
+# Wires betterleaks (secret scan) and ruff (lint/format) to run before every commit.
+# Closes security-review F-01 at the pre-commit level (companion to the CI gate).
+#
+# Setup (one-time, per developer):
+#   pip install pre-commit
+#   pre-commit install
+#
+# betterleaks is run via Docker so no Go toolchain is required locally.
+# Requires Docker to be running on the developer's machine.
+# Alternative for macOS without Docker: brew install betterleaks
+#
+# CONVENTIONS §7: no allowlist entry that silences a real-looking secret without
+# explicit human consent logged in state.md.
+
+repos:
+  # ---------------------------------------------------------------------------
+  # betterleaks — secret scan gate (closes F-01)
+  # Uses the Docker image; no Go toolchain required.
+  # Scans the full repo tree (not just staged files) to match CI behaviour.
+  # ---------------------------------------------------------------------------
+  - repo: local
+    hooks:
+      - id: betterleaks
+        name: betterleaks secret scan
+        language: docker_image
+        entry: ghcr.io/betterleaks/betterleaks:latest
+        args: ["dir", ".", "-v"]
+        pass_filenames: false
+        always_run: true
+
+  # ---------------------------------------------------------------------------
+  # ruff — lint and format
+  # ---------------------------------------------------------------------------
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.9.10
+    hooks:
+      - id: ruff
+        name: ruff lint
+        args: ["--fix"]
+      - id: ruff-format
+        name: ruff format
