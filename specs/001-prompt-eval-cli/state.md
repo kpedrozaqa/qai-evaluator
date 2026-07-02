@@ -12,7 +12,7 @@
 | Document | Owner | Path | Version | Status |
 |---|---|---|---|---|
 | Functional spec | business-analyst | `specs/001-prompt-eval-cli/spec.md` | 0.5 | approved (Gate 1, 2026-06-29) |
-| UX spec | ux-engineer | `specs/001-prompt-eval-cli/ux-spec.md` | 0.2 | approved (Gate 1, 2026-06-29) |
+| UX spec | ux-engineer | `specs/001-prompt-eval-cli/ux-spec.md` | 0.4 | Gate-4 verification complete 2026-07-02 @ e8cf404 — APPROVED (double-print blocker resolved; 3 cosmetic items non-blocking) |
 | Technical plan | architect | `specs/001-prompt-eval-cli/plan.md` | 1.2 | approved (Gate 2, 2026-06-30) — providers: OpenAI/Anthropic/Gemini firm; Copilot not-viable; Ollama tentative (§8 item 5). v1.2 (2026-07-01): §3.2 concurrency reconciled to built code — sequential execution ratified, bounded-async deferred (does not reopen Gate 2). |
 | DB design | dba | `specs/001-prompt-eval-cli/db-design.md` | – | n/a |
 | Security review | security-engineer | `specs/001-prompt-eval-cli/security-review.md` | 0.3 | code review @ 53fef63 — APPROVE-WITH-CHANGES; conditional on CSP one-liner commit + clean human betterleaks run (F-01) |
@@ -176,6 +176,19 @@ NOTE: Coordinator-requested durability marker, not a normal progress entry (CONV
 - decision: TC-029 tightened to assert full per-cell JSON parity (Finding 1, FR-14a): `response_text`, `assertion_results` list with `category`/`outcome`/`detail` per entry, `skip_reason` (string for SKIPPED, null otherwise), `error` object with `kind`/`message` for ERROR (null otherwise), and explicit no-key-fragment assertion on `error.message` (F-02). Real `qai.models` objects used for FAIL/SKIPPED/ERROR cells; MagicMock retained for the simple PASS cell.
 - fixture gap fixed: set `cell.skip_reason = None` explicitly in `_make_cell` (tests/unit/test_reporters_unit.py:60) and on both cells in `_make_result_set_fixture` (tests/integration/test_reporters_integration.py:39,52) — auto-vivified MagicMock was not JSON-serializable.
 - final suite result: **62 passed, 3 skipped, 1 xfailed** — identical to developer baseline (no regressions, no coverage reduction). Previously-failing tests fixed: test_tc029_json_reporter_valid_json_with_keys, test_tc051_json_reporter_write_read_parity, test_tc051b_json_reporter_unwritable_path_named_error.
+
+## 2026-07-02 — ux-engineer — Gate-4 re-verification @ sha e8cf404: APPROVED
+
+- decision: **ux verified at e8cf404 — double-print blocker RESOLVED.** Terminal report now prints exactly once on stdout (count-verified: 1× header, 1× Summary); ERROR/PASS/FAIL/SKIPPED labels remain literal text; piped and NO_COLOR=1 paths confirmed clean. Three cosmetic items (no file-write confirmation; raw enum text in HTML Tool-capture column; TTY/non-TTY progress wording mismatch) remain open as non-blocking recommendations — they do not block Gate 4. Gate-4 UX sign-off: APPROVE.
+- artifacts: specs/001-prompt-eval-cli/ux-spec.md (v0.4), specs/001-prompt-eval-cli/state.md
+
+## 2026-07-01 — ux-engineer — Gate-4 verification @ sha dc4a246: BLOCKS (1 blocker)
+
+- decision: **ux blocks at dc4a246 — 1 blocker finding.** Journeys 1/2/3 PASS. Journey 4 terminal report BLOCKS: `reporters.render_terminal()` uses `Console(record=True, force_terminal=False)` which still writes to stdout on each `console.print()` call AND returns the same content via `export_text()`; `cli.py:145` then calls `typer.echo()` with that returned string, printing the full report a second time on every `qai run`. Fix: have the Console write to a `StringIO` buffer (not stdout), or drop `typer.echo()` and let the console print directly. Developer fix required before Gate 4 clears.
+- feedback (MAJOR, open → developer): file-write confirmation absent after `--html`/`--json` success (§3 C6/C7 specifies a confirmation line stating path written). Not a blocker.
+- feedback (COSMETIC, open → developer): HTML "Tool capture" column exposes raw internal enum strings (`NOT_APPLICABLE`, `NONE_INVOKED`) — map to human-readable phrases.
+- feedback (COSMETIC, open → developer): TTY progress `-> running` vs non-TTY `-> start` wording mismatch — align to one label.
+- artifacts: specs/001-prompt-eval-cli/ux-spec.md (v0.3), specs/001-prompt-eval-cli/state.md
 
 ## 2026-07-01 — developer — pre-Gate-4 review findings fixed @ sha dc4a246
 

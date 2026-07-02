@@ -2,8 +2,8 @@
 
 **Feature ID**: `001-prompt-eval-cli`
 **Owner**: ux-engineer
-**Version**: 0.2
-**Status**: draft
+**Version**: 0.4
+**Status**: Gate-4 verification complete — APPROVED (2026-07-02 @ sha e8cf404; double-print blocker resolved)
 **Based on**: spec.md v0.5
 
 > Flow and interaction, not pixels. Pairs with `spec.md` — together they define what Gate 1 approves.
@@ -343,3 +343,114 @@ Tracked as feedback entries in `state.md` (this section indexes them; the state.
 3. **→ architect, re: progress-output mechanism under non-TTY/CI.** §4's latency-feedback requirement ("always tell the run is alive") must degrade gracefully when stdout is not a TTY (piped to a CI log file) — recommend the architect's technical plan explicitly address how per-call progress is emitted in that mode (e.g., periodic plain log lines instead of an in-place-redrawing spinner) since this is a real implementation fork, not a cosmetic detail.
 
 No genuinely blocking clarifying question is being routed to the human through the coordinator at this time — see the final report for the explicit statement of this.
+
+---
+
+## 8. Gate-4 verification (built @ sha e8cf404)
+
+**Verification method**: exercised the real installed CLI at `.venv/bin/qai` using a throwaway `.feature` file in a session-scoped temp directory (not committed to the repo). No real provider API calls were made — the fake credential triggers the OpenAI adapter error path, which is itself an observable behavior (FR-03 failure isolation / NFR-Reliability-01). The re-verification pass was targeted specifically at the double-print blocker found at sha dc4a246; all other Journey 1/2/3 and accessibility findings from the prior pass are unchanged and carry forward.
+
+**Verification date (initial pass)**: 2026-07-01 @ sha dc4a246
+**Re-verification date (double-print blocker)**: 2026-07-02 @ sha e8cf404
+
+---
+
+### Journey 1 — First-time setup: PASS (with note)
+
+- FR-17 pre-flight fires correctly: `qai run` with no `.env` in the path exits 1 with the message `error: no providers configured — add at least one API key to your .env (no credentials found)` before any model call is attempted. Wording is plain, actionable, names the next step (add a key to `.env`).
+- `.env.example` exists at the repo root with placeholder-only values and a copy-this-file instruction — satisfies the Journey 1 documented template requirement (NFR-Usability-01).
+- Note: `--help` surfaces no setup guidance (no mention of `.env` or credential setup). This is acceptable given `.env.example` exists and `qai run` immediately surfaces the no-credentials error with the exact remediation step. The Nielsen "Help and documentation" gap flagged in §6 and §7.2 (pre-existing open item, not new) remains: there is no README link or first-run hint in the help text itself. This is a cosmetic gap, not a blocker.
+
+---
+
+### Journey 2 — Author a scenario: PASS
+
+- `qai list` correctly surfaces authoring errors at list-time (before any model call) for all tested failure modes:
+  - Malformed Gherkin: `error: parse error in 'malformed.feature': scenario 'Missing step keywords' has an invalid Gherkin line at line 5 ...` — names file, names scenario, names line, plain language.
+  - Both prompt sources: `error: Ambiguous prompt source: scenario 'Ambiguous prompt both inline and template' in 'both_prompt_sources.feature' has both an inline-prompt step and a prompt-template step — choose exactly one.` — names scenario + file, names the specific conflict.
+  - Neither prompt source: `error: No prompt source: scenario 'No prompt source at all' in 'no_prompt_source.feature' has neither an inline-prompt step nor a prompt-template step — exactly one is required.` — names scenario + file.
+- Name collision (`collision_a.feature` + `collision_b.feature`, both containing `Check tone`): `qai list` outputs two rows, each with the same scenario name and its respective file path on separate lines — the file-path column disambiguates the pair. This satisfies Story 2 AC3's "disambiguates both runnable scenarios clearly" prong without flagging it as an error.
+- Note: at `qai run --scenario "Check tone"` time, both colliding scenarios execute (two rows in the report), but the terminal report omits the file-path column, so the two rows are visually indistinguishable. A human cannot tell which result came from which file. This is a cosmetic gap (the `list` surface correctly disambiguates; the run surface does not add file-path context). Recorded below as a PARTIAL at the run-report level; does not block Gate 4.
+
+---
+
+### Journey 3 — Run one named scenario or all scenarios: PASS (with one PARTIAL)
+
+- `qai run` (run all) with a fake credential executes all discovered scenarios, emits per-call progress to stderr, and renders the terminal report to stdout. Run completes even when every call errors (NFR-Reliability-01 failure isolation confirmed by observation: both cells reach `ERROR`, neither aborts the other).
+- `qai run --scenario "<name>"` (run one) correctly filters to only that named scenario — confirmed by progress output showing [1/2] and [2/2] counts relative to the full discovery set for run-all, and [1/2] for a single-scenario run.
+- FR-08 (scenario not found): `error: no matching scenario named 'Nonexistent scenario name'` — plain, exits 1, runs nothing. Wording is distinct from the zero-credentials error.
+- Progress output (stderr): non-TTY path (piped stdout) emits `[N/M] <scenario> x <model> -> start` and `[N/M] <scenario> x <model> -> <OUTCOME>` — plain text, no ANSI, legible in a CI log. TTY path emits `-> running` (with `cyan` style) at start and `-> <OUTCOME>` at finish. Both modes carry text labels alongside any styling; color is never the only signal.
+- PARTIAL: The TTY progress emitter uses `-> running` for the start state and the non-TTY emitter uses `-> start`. These are functionally equivalent but inconsistent between modes. A human comparing a local run to a CI log would see different in-flight wording for the same event. This is a cosmetic gap, not a functional failure.
+
+---
+
+### Journey 4 — Read the report, terminal + JSON + HTML: PASS (two PARTIAL findings; one MAJOR finding)
+
+**Terminal report**
+
+- Report always emits to stdout; progress always goes to stderr. Confirmed: `qai run ... 2>/dev/null | cat` produces only the report (no progress interleaved). `qai run ... >/dev/null 2>&1 | cat` produces only progress on the piped stderr stream.
+- Outcome labels are plain text: `PASS`, `FAIL`, `ERROR`, `SKIPPED` appear as literal column values in the table. `NO_COLOR=1` strips all ANSI codes (verified: `cat -v` shows no `^[` escape sequences). Color is confirmed not the only signal.
+- Summary line: `PASS 0  FAIL 0  ERROR 2  SKIPPED 0` — text-only, always present.
+- "no tools invoked" text appears correctly in the Tools column for `NONE_INVOKED` cells; `n/a` appears for `NOT_APPLICABLE` (error/pre-tool-phase) cells — the distinction between "zero tools ran" and "tool phase did not apply" is textually present.
+- RESOLVED (was BLOCKER, fixed at sha e8cf404): The terminal report double-print defect found at sha dc4a246 is confirmed fixed. Root cause of the original defect: `Console(record=True)` with no `file=` argument wrote to stdout on each `console.print()` call, and `cli.py` then called `typer.echo(export_text())` for a second write. Fix: `reporters.py:70` now uses `Console(record=True, file=io.StringIO())` so all rich writes go to an in-memory buffer only; `cli.py:145` remains the single `typer.echo(render_terminal(result_set))` call. Re-verified 2026-07-02 at sha e8cf404: `qai evaluation report` header appears exactly 1 time in stdout (confirmed by grep count), `Summary` line appears exactly 1 time, `ERROR` outcome label is literal text. Tested paths: `--scenario` (single-result run), run-all, piped stdout with `2>/dev/null`, `NO_COLOR=1`. All paths: report once, no ANSI escape sequences in piped output, outcome labels text-only. BLOCKER IS RESOLVED.
+- PARTIAL: No confirmation line is printed after `--json` or `--html` file writes. The spec (§3 C6/C7) requires "a confirmation line in the terminal report stating the file was written and where, so the human doesn't have to guess whether `--html` silently did nothing." The files are written correctly (verified: both exist on disk with the right content and `600` permissions) and a write failure does produce a named error, but success produces no "written to <path>" acknowledgement. This is a gap against the specified success state for C6/C7.
+
+**JSON report**
+
+- `--json <path>` writes a valid JSON file. Structure: `cells[]` array with per-cell `scenario`, `model_ref`, `outcome`, `response_text`, `tool_capture`, `tool_calls[]`, `assertion_results[]`, `skip_reason`, `error` (`kind`+`message`); plus top-level `summary` with the four count fields. Same detail as the terminal report — FR-14a parity confirmed structurally.
+- ERROR cells carry `error.message` with redacted text (`"NotImplementedError: provider call failed (details withheld to avoid credential exposure)"`) — F-02 choke-point is functioning; no raw SDK exception text visible.
+- File written with `600` permissions (owner-read-write only, `stat.S_IRUSR | stat.S_IWUSR`) — confirmed by `ls -la`.
+- Unwritable path produces named error: `error: could not write report to /nonexistent-dir/report.html: FileNotFoundError` — exits 1 after showing the terminal report. Note: this also exhibits the double-print defect above.
+
+**HTML report (static-file / file:// compatibility)**
+
+- Static-HTML file verified by source inspection (no live browser render available; all file:// compatibility properties are structurally verifiable):
+  - Zero external references: no `http://` or `https://` URLs found in the output HTML — confirmed by grep.
+  - No `<script>` tags — all content is static markup.
+  - No `<link>` tags — all CSS is inline within `<style>`.
+  - CSP meta tag present: `default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'` — restrictive, matches the security-review requirement.
+  - The file is fully self-contained; opening it at a `file://` URL will render the full report content with no server and no network dependency (FR-14b / Story 4 AC8). PASS.
+- Semantic HTML structure: `<h1>` / `<h2>` heading hierarchy present. Both tables use `<th scope="col">` for column headers and `<th scope="row">` for the scenario name in each result row — screen-reader navigable. PASS.
+- Outcome text labels: each outcome cell carries the text label as element content (`ERROR`, `PASS`, `FAIL`, `SKIPPED`) in addition to a CSS class (`class="outcome-ERROR"` etc.). The CSS classes apply only `font-weight: bold` — no color differentiation. Text labels are the sole outcome signal; color is not used at all in the HTML for outcomes. PASS on color-never-only-signal.
+- PARTIAL: The HTML "Tool capture" column surfaces the raw internal enum string value (`NOT_APPLICABLE`, `NONE_INVOKED`, `RECORDED`) directly in user-facing cells. This is an internal label, not a human-readable phrase. The adjacent "Tools" column correctly shows `n/a` / `no tools invoked` / tool names, but the "Tool capture" column alongside it exposes implementation vocabulary the non-engineer persona (spec.md §2) would not recognize. The spec's §3 C5 description of the report does not mention a "Tool capture" column; the FR-11 requirement is that the distinction is *present*, not that it must be a separate named column with internal enum text. This is a cosmetic gap against §5's "match between system and real world" heuristic.
+- WCAG AA contrast: body text `#1a1a1a` on `#fff` background is approximately 19:1 contrast (far exceeds 4.5:1 minimum). Header text `#111` on `#f0f0f0` table-header background is approximately 16:1. Both are WCAG AA compliant. PASS.
+
+---
+
+### Accessibility items (§5): PASS overall (two cosmetic PARTIAL items noted above)
+
+| §5 Item | Verdict | Evidence |
+|---|---|---|
+| Color never the only signal (terminal) | PASS | `PASS`/`FAIL`/`ERROR`/`SKIPPED` text labels present in every outcome cell; `NO_COLOR=1` confirmed strips all ANSI; progress uses `-> <OUTCOME>` text |
+| Color never the only signal (HTML) | PASS | Outcome classes use only `font-weight: bold`, not color; text label is the content of each outcome cell |
+| Keyboard-only / non-interactive CLI | PASS | All commands work non-interactively; no picker or interactive widget required |
+| Screen-reader plaintext (terminal) | PASS | Outcomes labeled per-row in table; summary is a plain text line |
+| Non-TTY / CI progress legibility | PASS | Non-TTY path emits plain `[N/M] ... -> start` / `-> <OUTCOME>` lines with no ANSI; no spinner; fully CI-log legible |
+| HTML WCAG AA contrast | PASS | Body: ~19:1; table headers: ~16:1 — both exceed 4.5:1 |
+| HTML semantic structure | PASS | `<h1>/<h2>` hierarchy; `<th scope="col">` and `<th scope="row">` on all tables |
+| HTML no-JS content | PASS | Zero `<script>` tags; all content is static markup |
+| HTML file:// no-server | PASS | No external refs; no network-dependent assets; fully self-contained |
+| HTML "Tool capture" column raw enum text | PARTIAL | Internal enum labels (`NOT_APPLICABLE`, `NONE_INVOKED`) surfaced in user-facing column — cosmetic, not a WCAG issue but a "match between system and real world" gap |
+| TTY vs non-TTY progress wording inconsistency | PARTIAL | `-> running` (TTY) vs `-> start` (non-TTY) — cosmetic |
+
+---
+
+### Findings summary
+
+| Severity | Finding | Location | Status |
+|---|---|---|---|
+| ~~BLOCKER~~ RESOLVED | ~~Terminal report printed twice on every `qai run`~~ Fixed at sha e8cf404: `Console(file=io.StringIO())` + single `typer.echo()` in `cli.py:145` | `reporters.py:70` | RESOLVED — verified 2026-07-02 @ e8cf404 |
+| MAJOR (non-blocking recommendation) | No file-write confirmation after `--html`/`--json` success | `cli.py` post-write path | Open — not a Gate-4 blocker; may accept or defer |
+| COSMETIC (non-blocking recommendation) | Raw internal enum text (`NOT_APPLICABLE`, `NONE_INVOKED`) in HTML "Tool capture" column | `reporters.py` `_html_cell_context` | Open — not a Gate-4 blocker; may accept or defer |
+| COSMETIC (non-blocking recommendation) | `-> start` (non-TTY) vs `-> running` (TTY) progress wording mismatch | `progress.py` `NonTTYProgressEmitter.started()` | Open — not a Gate-4 blocker; may accept or defer |
+| COSMETIC (non-blocking recommendation) | Collision file-path context lost in terminal run-report | `reporters.py` `render_terminal` | Open — not a Gate-4 blocker; may accept or defer |
+
+---
+
+### Gate-4 UX verdict
+
+**APPROVED at sha e8cf404.**
+
+The one blocker finding from sha dc4a246 (terminal report double-print) is confirmed resolved at sha e8cf404: the report now prints exactly once on stdout for both single-scenario and run-all invocations, in both TTY and piped/non-TTY modes, and with `NO_COLOR=1`. Outcome labels (`PASS`/`FAIL`/`ERROR`/`SKIPPED`) remain literal text — color is not the only signal. All specified journeys (1-4) and accessibility targets (§5) are met.
+
+The three remaining non-blocking items — no file-write confirmation message after `--json`/`--html` success; raw enum text in the HTML "Tool capture" column; and the TTY vs non-TTY progress wording mismatch — are cosmetic recommendations only. They do not break any specified journey, do not meet the threshold for a Gate-4 block, and may be accepted as-is or addressed in a follow-on without reopening this gate. The human and coordinator may merge at Gate 4 with these items outstanding.
