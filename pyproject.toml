@@ -4,9 +4,23 @@ build-backend = "hatchling.build"
 
 [project]
 name = "qai-evaluator"
-version = "0.0.0"
+version = "0.1.0"
 description = "Prompt evaluation CLI — test prompts against LLM providers using Gherkin feature files"
+readme = "README.md"
+license = "MIT"
 requires-python = ">=3.11"
+authors = [
+    { name = "QAI Evaluator contributors" },
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Testing",
+]
 dependencies = [
     "typer>=0.12",
     "rich>=13",
@@ -18,6 +32,12 @@ dependencies = [
     "google-genai>=0.3",
     "mcp>=1.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/kpedrozaqa/qai-evaluator"
+Repository = "https://github.com/kpedrozaqa/qai-evaluator"
+Issues = "https://github.com/kpedrozaqa/qai-evaluator/issues"
+Changelog = "https://github.com/kpedrozaqa/qai-evaluator/blob/main/CHANGELOG.md"
 
 [project.scripts]
 qai = "qai.cli:app"
