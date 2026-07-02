@@ -1,6 +1,6 @@
 # qai-evaluator
 
-Test prompts against LLM providers using Gherkin feature files. Inspired by [promptfoo](https://github.com/promptfoo/promptfoo) with three key differences: API keys live in `.env` (never in test files), test cases are authored as plain Gherkin, and every run shows which MCP tools were called — so you can validate your MCP server behavior alongside your prompts.
+Test prompts against LLM providers using Gherkin feature files. API keys live in `.env` (never in test files), test cases are authored as plain Gherkin, and every run shows which MCP tools were called — so you can validate your MCP server behavior alongside your prompts.
 
 Providers: **OpenAI**, **Anthropic**, **Google Gemini**. Whichever keys you have in `.env`, those providers run. No key = provider skipped silently.
 
